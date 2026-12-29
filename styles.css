@@ -1,4 +1,12 @@
 /* Keep spawned logos behind the New Tab actions. */
+.empty-state.striker-addons-play-mode .empty-state-action-list {
+  display: none !important;
+}
+
+body.is-mobile.striker-addons-hide-navbar .mobile-navbar {
+  display: none !important;
+}
+
 .empty-state.striker-addons-hide-builtin-logo::after {
   display: none;
 }
@@ -17,11 +25,58 @@
   left: 0;
   width: 80px;
   height: auto;
+  transform-origin: center;
   fill: var(--color-base-100);
-  opacity: 0.1;
+  opacity: var(--striker-mini-opacity, 0.1);
 }
 
-.empty-state .striker-addons-spawn-row {
+.striker-addons-layer.is-tappable .striker-addons-logo {
+  pointer-events: visiblePainted;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.striker-addons-physics.is-disabled,
+.striker-addons-size-group.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.striker-addons-physics-box .striker-addons-size-group .setting-item:last-child {
+  border-bottom: none;
+}
+
+.striker-addons-physics-box {
+  background-color: var(--color-base-10);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 24px;
+  padding: 4px 24px;
+  overflow: hidden;
+}
+
+.striker-addons-physics-box .setting-item,
+body.is-mobile .striker-addons-physics-box .setting-item {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  margin: 0;
+  padding: 12px 0;
+  box-shadow: none;
+}
+
+.striker-addons-physics-box > .setting-item:last-child,
+.striker-addons-physics-box .striker-addons-physics .setting-item:last-child,
+body.is-mobile .striker-addons-physics-box > .setting-item:last-child,
+body.is-mobile .striker-addons-physics-box .striker-addons-physics .setting-item:last-child {
+  border-bottom: none;
+}
+
+.striker-addons-spawn-row {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
@@ -30,21 +85,33 @@
   gap: 8px;
   grid-column: 1 / -1;
   order: 100;
-  width: 100%;
-  margin-top: 16px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 auto;
+  z-index: 1;
 }
 
-.empty-state .striker-addons-spawn-button {
+.striker-addons-spawn-row .striker-addons-spawn-button {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 36px;
+  width: max-content;
+  min-width: 40px;
   height: 36px;
-  max-width: 100%;
-  padding: 0;
+  max-width: none;
+  padding: 0 8px;
+  gap: 3px;
+  white-space: nowrap;
   margin: 0;
   line-height: var(--line-height-tight);
   color: var(--text-normal);
+  background: var(--color-base-10);
+  border: 1.5px solid var(--background-modifier-border);
+  border-radius: 999px;
+  corner-shape: superellipse(1.1);
   box-shadow: none;
   cursor: pointer;
 }
@@ -52,4 +119,32 @@
 .striker-addons-icon {
   display: inline-flex;
   align-items: center;
+}
+
+.striker-addons-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.striker-addons-amount-warning {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin: 0 0 12px;
+}
+
+.striker-addons-settings-list .setting-item-control {
+  flex-wrap: wrap;
+}
+
+.striker-addons-settings-list .striker-addons-add-amount {
+  justify-content: flex-end;
+}
+
+.striker-addons-add-amount .setting-item-info {
+  display: none;
+}
+
+.striker-addons-error {
+  color: var(--text-error);
 }
