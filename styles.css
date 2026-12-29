@@ -42,7 +42,7 @@ body.is-mobile.striker-addons-hide-navbar .mobile-navbar {
   pointer-events: none;
 }
 
-.striker-addons-physics-box .striker-addons-size-group .setting-item:last-child {
+.striker-addons-physics-box .striker-addons-size-group:last-child .setting-item:last-child {
   border-bottom: none;
 }
 
