@@ -370,6 +370,18 @@ class SpawnSettings extends PluginSettingTab {
           }
           await this.plugin.saveData(this.plugin.settings);
         }));
+    const defaultSizeGroup = appearanceBox.createDiv({ cls: "striker-addons-size-group" });
+    defaultSizeGroup.inert = this.plugin.settings.randomSizes;
+    defaultSizeGroup.classList.toggle("is-disabled", this.plugin.settings.randomSizes);
+    new Setting(defaultSizeGroup).setName("Default logo size")
+      .setDesc("Width in pixels when random logo sizes are disabled.")
+      .addSlider(slider => slider.setLimits(20, 240, 5)
+        .setValue(this.plugin.settings.defaultSize).setDynamicTooltip()
+        .onChange(async value => {
+          this.plugin.settings.defaultSize = value;
+          this.plugin.refreshSizes();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
     new Setting(appearanceBox).setName("Random logo sizes")
       .setDesc("Give each mini logo a random width within the selected range.")
       .addToggle(toggle => toggle.setValue(this.plugin.settings.randomSizes)
@@ -571,7 +583,7 @@ module.exports = class StrikerAddons extends Plugin {
       gravityStrength: 100, edgeFriction: 0, rotation: false, svgCollisions: false,
       physics: true, tapBump: false, bumpMin: 240, bumpMax: 560,
       dvdCornerColor: true, collisionColors: false, logoOpacity: 10,
-      randomSizes: false, sizeMin: 40, sizeMax: 120
+      randomSizes: false, defaultSize: 80, sizeMin: 40, sizeMax: 120
     }, await this.loadData());
     this.addSettingTab(new SpawnSettings(this.app, this));
     this.views = new Map();
@@ -767,7 +779,7 @@ module.exports = class StrikerAddons extends Plugin {
   }
 
   randomScale() {
-    if (!this.settings.randomSizes) return 1;
+    if (!this.settings.randomSizes) return this.settings.defaultSize / LOGO_WIDTH;
     return (this.settings.sizeMin + Math.random() *
       (this.settings.sizeMax - this.settings.sizeMin)) / LOGO_WIDTH;
   }
