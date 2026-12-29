@@ -1,0 +1,9 @@
+{
+  "id": "striker-add-ons",
+  "name": "Striker Add-ons",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "Adds a New Tab button for bouncing Striker logos.",
+  "author": "MajesticStriker113",
+  "isDesktopOnly": false
+}

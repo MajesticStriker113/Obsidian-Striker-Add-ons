@@ -1,0 +1,55 @@
+/* Keep spawned logos behind the New Tab actions. */
+.empty-state.striker-addons-hide-builtin-logo::after {
+  display: none;
+}
+
+.striker-addons-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.striker-addons-logo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 80px;
+  height: auto;
+  fill: var(--color-base-100);
+  opacity: 0.1;
+}
+
+.empty-state .striker-addons-spawn-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+  order: 100;
+  width: 100%;
+  margin-top: 16px;
+}
+
+.empty-state .striker-addons-spawn-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  max-width: 100%;
+  padding: 0;
+  margin: 0;
+  line-height: var(--line-height-tight);
+  color: var(--text-normal);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.striker-addons-icon {
+  display: inline-flex;
+  align-items: center;
+}
