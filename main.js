@@ -98,7 +98,25 @@ function scaledBounds(logo) {
 }
 
 function randomizeLogoColor(logo) {
+  const now = performance.now();
+  if (now - (logo.lastColorChange ?? -Infinity) < 50) return;
+  logo.lastColorChange = now;
   logo.svg.style.fill = `hsl(${Math.floor(Math.random() * 360)}, 80%, 70%)`;
+}
+
+// Contact hysteresis prevents resting or sliding logos from flashing.
+function updateWallContacts(logo, left, right, top, bottom) {
+  const contacts = logo.wallContacts || (logo.wallContacts = new Set());
+  if (logo.x - left > 3) contacts.delete("left");
+  if (right - logo.x > 3) contacts.delete("right");
+  if (logo.y - top > 3) contacts.delete("top");
+  if (bottom - logo.y > 3) contacts.delete("bottom");
+}
+
+function wallColorImpact(logo, wall, speed) {
+  const contacts = logo.wallContacts || (logo.wallContacts = new Set());
+  if (!contacts.has(wall) && speed > 1.5) randomizeLogoColor(logo);
+  contacts.add(wall);
 }
 
 function checkDvdCorner(logo, startX, startY, endX, endY, width, height) {
@@ -201,7 +219,60 @@ function logoContact(a, b, shaped) {
     : { depth: y, nx: 0, ny: dy < 0 ? -1 : 1 };
 }
 
-function constrainToView(logo, width, height, shaped, gravity) {
+function boundedBounciness(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : 0;
+}
+
+// Find the contact on the facing support features in world coordinates.
+function supportPoint(logo, nx, ny, minimum) {
+  const points = logoPolygons(logo).flat();
+  const project = p => p[0] * nx + p[1] * ny;
+  const extreme = (minimum ? Math.min : Math.max)(...points.map(project));
+  const feature = points.filter(p => Math.abs(project(p) - extreme) < 0.5);
+  return [feature.reduce((sum, p) => sum + p[0], 0) / feature.length,
+    feature.reduce((sum, p) => sum + p[1], 0) / feature.length];
+}
+
+function contactArm(logo, point, nx, ny) {
+  const rx = point[0] - logo.x - LOGO_WIDTH / 2;
+  const ry = point[1] - logo.y - LOGO_HEIGHT / 2;
+  return rx * ny - ry * nx;
+}
+
+function inverseMass(logo, settings) {
+  const scale = settings.sizeBasedWeight ? (logo.scale || 1) : 1;
+  const density = Math.max(0.1, (settings.logoDensity ?? 100) / 100);
+  return 1 / (density * scale ** 2);
+}
+
+function inverseInertia(logo, settings) {
+  const scale = logo.scale || 1;
+  return 12 * inverseMass(logo, settings) / ((LOGO_WIDTH ** 2 + LOGO_HEIGHT ** 2) * scale ** 2);
+}
+
+function angularImpulse(logo, arm, impulse, settings) {
+  logo.spin = (logo.spin || 0) + arm * impulse * inverseInertia(logo, settings) * 180 / Math.PI;
+}
+
+function wallImpulse(logo, nx, ny, bounce, rotation, settings) {
+  const point = supportPoint(logo, nx, ny, true);
+  const arm = rotation ? contactArm(logo, point, nx, ny) : 0;
+  const omega = rotation ? (logo.spin || 0) * Math.PI / 180 : 0;
+  const speed = (logo.dx * nx + logo.dy * ny) * SPEED + omega * arm;
+  if (speed >= 0) return;
+  const invMass = inverseMass(logo, settings);
+  const impulse = -(1 + bounce) * speed / (invMass + arm * arm * inverseInertia(logo, settings));
+  logo.dx += impulse * nx * invMass / SPEED;
+  logo.dy += impulse * ny * invMass / SPEED;
+  if (rotation) angularImpulse(logo, arm, impulse, settings);
+}
+
+function wallRestitution(settings) {
+  return boundedBounciness(settings.wallBounciness) / 100;
+}
+
+function constrainToView(logo, width, height, shaped, gravity, bounce) {
   const scale = logo.scale || 1;
   let minX = (1 - scale) * LOGO_WIDTH / 2, minY = (1 - scale) * LOGO_HEIGHT / 2;
   let maxX = LOGO_WIDTH - minX, maxY = LOGO_HEIGHT - minY;
@@ -214,17 +285,17 @@ function constrainToView(logo, width, height, shaped, gravity) {
   }
   if (logo.x + minX < 0) {
     logo.x = -minX;
-    if (logo.dx < 0) logo.dx = 0;
+    if (logo.dx < 0) logo.dx = -logo.dx * bounce;
   } else if (logo.x + maxX > width) {
     logo.x = width - maxX;
-    if (logo.dx > 0) logo.dx = 0;
+    if (logo.dx > 0) logo.dx = -logo.dx * bounce;
   }
   if (logo.y + minY < 0) {
     logo.y = -minY;
-    if (logo.dy < 0) logo.dy = 0;
+    if (logo.dy < 0) logo.dy = -logo.dy * bounce;
   } else if (logo.y + maxY > height) {
     logo.y = height - maxY;
-    if (logo.dy > 0) logo.dy = gravity && logo.dy < 0.8 ? 0 : -logo.dy * 0.75;
+    if (logo.dy > 0) logo.dy = gravity && logo.dy < 0.8 ? 0 : -logo.dy * bounce;
   }
 }
 
@@ -248,23 +319,39 @@ function solveCollisions(logos, shaped, width, height, settings) {
             const hit = logoContact(logo, other, shaped);
             if (!hit) continue;
             const { nx, ny, depth } = hit;
-            const correction = Math.max(0, depth - 0.05) * 0.45;
+            const invA = inverseMass(logo, settings), invB = inverseMass(other, settings);
+            const correction = Math.max(0, depth - 0.05) * 0.9 / (invA + invB);
             if (correction) {
-              logo.x += nx * correction; logo.y += ny * correction;
-              other.x -= nx * correction; other.y -= ny * correction;
+              logo.x += nx * correction * invA; logo.y += ny * correction * invA;
+              other.x -= nx * correction * invB; other.y -= ny * correction * invB;
               corrected = true;
             }
-            const relative = (logo.dx - other.dx) * nx + (logo.dy - other.dy) * ny;
+            let armA = 0, armB = 0;
+            if (settings.rotation) {
+              const a = supportPoint(logo, nx, ny, true);
+              const b = supportPoint(other, nx, ny, false);
+              const point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+              armA = contactArm(logo, point, nx, ny);
+              armB = contactArm(other, point, nx, ny);
+            }
+            const angularA = settings.rotation ? (logo.spin || 0) * Math.PI / 180 : 0;
+            const angularB = settings.rotation ? (other.spin || 0) * Math.PI / 180 : 0;
+            const relative = (logo.dx - other.dx) * nx + (logo.dy - other.dy) * ny +
+              (angularA * armA - angularB * armB) / SPEED;
             if (relative < 0) {
-              if (relative < -0.01) {
+              if (relative < -1.5) {
                 impacts.add(logo);
                 impacts.add(other);
               }
-              // Suppress bounce at low speed to keep resting piles stable.
-              const restitution = relative < -0.8 ? 0.75 : 0;
-              const impulse = -(1 + restitution) * relative / 2;
-              logo.dx += impulse * nx; logo.dy += impulse * ny;
-              other.dx -= impulse * nx; other.dy -= impulse * ny;
+              const restitution = relative < -0.8 ? boundedBounciness(settings.logoBounciness) / 100 : 0;
+              const denominator = invA + invB + armA ** 2 * inverseInertia(logo, settings) + armB ** 2 * inverseInertia(other, settings);
+              const impulse = -(1 + restitution) * relative / denominator;
+              logo.dx += impulse * nx * invA; logo.dy += impulse * ny * invA;
+              other.dx -= impulse * nx * invB; other.dy -= impulse * ny * invB;
+              if (settings.rotation) {
+                angularImpulse(logo, armA, impulse * SPEED, settings);
+                angularImpulse(other, armB, -impulse * SPEED, settings);
+              }
             }
           }
         }
@@ -276,8 +363,8 @@ function solveCollisions(logos, shaped, width, height, settings) {
     for (const logo of logos) {
       const { x, y, dx, dy } = logo;
       constrainToView(logo, width, height,
-        shaped || (settings.rotation && settings.gravity), settings.gravity);
-      if ((logo.x !== x && dx !== 0) || (logo.y !== y && dy !== 0)) impacts.add(logo);
+        shaped || (settings.rotation && settings.gravity), settings.gravity, wallRestitution(settings));
+      // Position correction alone is not a new impact.
     }
     if (!corrected) break;
   }
@@ -300,15 +387,21 @@ class AmountModal extends Modal {
     const { contentEl } = this;
     this.setTitle(this.value ? "Edit spawn amount" : "Add spawn amount");
     let inputValue = String(this.value || "");
+    const warning = contentEl.createDiv({ cls: "striker-addons-amount-warning" });
+    const updateWarning = () => {
+      const show = Number(inputValue) > 50;
+      warning.setText(show ? "Values over 50 can cause lag." : "");
+      warning.hidden = !show;
+    };
     new Setting(contentEl).setName("Logo amount")
-      .setDesc("Values over 100 can cause lag.")
       .addText(text => {
         text.setPlaceholder("Enter a whole number").setValue(inputValue)
-          .onChange(value => { inputValue = value; });
+          .onChange(value => { inputValue = value; updateWarning(); });
         text.inputEl.type = "number";
         text.inputEl.min = "1";
         text.inputEl.step = "1";
       });
+    updateWarning();
     const error = contentEl.createDiv({ cls: "striker-addons-error" });
     new Setting(contentEl).addButton(button => button.setButtonText("Save").setCta()
       .onClick(() => {
@@ -353,12 +446,57 @@ class SpawnSettings extends PluginSettingTab {
   }
 
   display() {
+    this.containerEl.classList.add("striker-addons-settings");
     this.containerEl.empty();
-    this.containerEl.createEl("p", {
-      text: "Requires the Striker theme."
-    });
-    new Setting(this.containerEl).setName("Appearance").setHeading();
-    const appearanceBox = this.containerEl.createDiv({ cls: "striker-addons-physics-box" });
+    this.containerEl.createEl("h2", { text: "Features", cls: "striker-addons-feature-heading" });
+    new Setting(this.containerEl).setName("Color swatches")
+      .setDesc("Show color swatches beside inline hex codes.")
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.colorSwatches)
+        .onChange(async value => {
+          this.plugin.settings.colorSwatches = value;
+          swatchSection.classList.toggle("is-disabled", !value);
+          swatchSection.inert = !value;
+          this.plugin.updateSwatchLayout();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    new Setting(this.containerEl).setName("New Tab Playroom")
+      .setDesc("Show moving logos on New Tab. The large theme watermark always stays visible.")
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.movingLogos)
+        .onChange(async value => {
+          this.plugin.settings.movingLogos = value;
+          playroomSection.classList.toggle("is-disabled", !value);
+          playroomSection.inert = !value;
+          this.plugin.scan();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    const swatchSection = this.containerEl.createDiv({ cls: "striker-addons-swatch-section" });
+    swatchSection.classList.toggle("is-disabled", !this.plugin.settings.colorSwatches);
+    swatchSection.inert = !this.plugin.settings.colorSwatches;
+    swatchSection.createEl("h2", { text: "Color swatch settings", cls: "striker-addons-feature-heading" });
+    const swatchBox = swatchSection.createDiv({ cls: "striker-addons-physics-box" });
+    new Setting(swatchBox).setName("Keep swatches on the same line")
+      .setDesc("Keep each hex code and its swatch together when text or table cells wrap.")
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.keepSwatchesInline)
+        .onChange(async value => {
+          this.plugin.settings.keepSwatchesInline = value;
+          this.plugin.updateSwatchLayout();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    const playroomSection = this.containerEl.createDiv({ cls: "striker-addons-playroom-section" });
+    playroomSection.classList.toggle("is-disabled", !this.plugin.settings.movingLogos);
+    playroomSection.inert = !this.plugin.settings.movingLogos;
+    playroomSection.createEl("h2", { text: "New Tab Playroom Settings", cls: "striker-addons-feature-heading" });
+    new Setting(playroomSection).setName("Spawn buttons")
+      .setDesc("Show the New Tab logo controls when moving logos are enabled.")
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.spawnButtons)
+        .onChange(async value => {
+          this.plugin.settings.spawnButtons = value;
+          this.plugin.refreshControls();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    const settingsBody = playroomSection.createDiv();
+    new Setting(settingsBody).setName("Appearance").setHeading();
+    const appearanceBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
     new Setting(appearanceBox).setName("Logo opacity")
       .setDesc("Opacity of spawned mini logos, from 0% to 100%.")
       .addSlider(slider => slider.setLimits(0, 100, 1)
@@ -416,8 +554,25 @@ class SpawnSettings extends PluginSettingTab {
           this.plugin.refreshSizes();
           await this.plugin.saveData(this.plugin.settings);
         }));
-    new Setting(this.containerEl).setName("Physics").setHeading();
-    const physicsBox = this.containerEl.createDiv({ cls: "striker-addons-physics-box" });
+    new Setting(settingsBody).setName("Logo mass").setHeading();
+    const massBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
+    new Setting(massBox).setName("Weight scales with size")
+      .setDesc("Double the width and height gives four times the mass.")
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.sizeBasedWeight)
+        .onChange(async value => {
+          this.plugin.settings.sizeBasedWeight = value;
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    new Setting(massBox).setName("Logo density")
+      .setDesc("Relative density of every logo. Higher density increases mass and inertia.")
+      .addSlider(slider => slider.setLimits(10, 300, 5)
+        .setValue(this.plugin.settings.logoDensity).setDynamicTooltip()
+        .onChange(async value => {
+          this.plugin.settings.logoDensity = value;
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    new Setting(settingsBody).setName("Physics").setHeading();
+    const physicsBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
     new Setting(physicsBox).setName("Enable physics")
       .setDesc("Enable advanced effects. When off, logos keep bouncing in DVD mode.")
       .addToggle(toggle => toggle.setValue(this.plugin.settings.physics)
@@ -482,8 +637,23 @@ class SpawnSettings extends PluginSettingTab {
           this.plugin.settings.edgeFriction = value;
           await this.plugin.saveData(this.plugin.settings);
         }));
-    new Setting(this.containerEl).setName("DVD mode").setHeading();
-    const dvdBox = this.containerEl.createDiv({ cls: "striker-addons-physics-box" });
+    new Setting(settingsBody).setName("Bounciness").setHeading();
+    const bounceBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
+    const addBounceSetting = (key, name, description) => {
+      new Setting(bounceBox).setName(name).setDesc(description)
+        .addSlider(slider => slider.setLimits(0, 100, 1)
+          .setValue(boundedBounciness(this.plugin.settings[key])).setDynamicTooltip()
+          .onChange(async value => {
+            this.plugin.settings[key] = boundedBounciness(value);
+            await this.plugin.saveData(this.plugin.settings);
+          }));
+    };
+    addBounceSetting("wallBounciness", "Wall bounciness",
+      "Rebound speed at walls as a percentage. Range 0–100%.");
+    addBounceSetting("logoBounciness", "Logo bounciness",
+      "Rebound speed between logos as a percentage. Range 0–100%.");
+    new Setting(settingsBody).setName("DVD mode").setHeading();
+    const dvdBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
     new Setting(dvdBox).setName("Corner color change")
       .setDesc("Change a logo's color when its SVG bounding box passes within 1 px of a corner.")
       .addToggle(toggle => toggle.setValue(this.plugin.settings.dvdCornerColor)
@@ -491,8 +661,8 @@ class SpawnSettings extends PluginSettingTab {
           this.plugin.settings.dvdCornerColor = value;
           await this.plugin.saveData(this.plugin.settings);
         }));
-    new Setting(this.containerEl).setName("Interaction").setHeading();
-    const interactionBox = this.containerEl.createDiv({ cls: "striker-addons-physics-box" });
+    new Setting(settingsBody).setName("Interaction").setHeading();
+    const interactionBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
     new Setting(interactionBox).setName("Tap to bump")
       .setDesc("Tap a spawned logo to bump it. DVD mode uses a random direction and speed.")
       .addToggle(toggle => toggle.setValue(this.plugin.settings.tapBump)
@@ -521,8 +691,8 @@ class SpawnSettings extends PluginSettingTab {
           this.plugin.settings.bumpMax = speed;
           await this.plugin.saveData(this.plugin.settings);
         }));
-    new Setting(this.containerEl).setName("Collisions").setHeading();
-    const collisionBox = this.containerEl.createDiv({ cls: "striker-addons-physics-box" });
+    new Setting(settingsBody).setName("Collisions").setHeading();
+    const collisionBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
     new Setting(collisionBox).setName("Logo collisions")
       .setDesc("Make spawned logos bounce off each other. This can increase lag with many logos.")
       .addToggle(toggle => toggle.setValue(this.plugin.settings.collisions)
@@ -544,11 +714,17 @@ class SpawnSettings extends PluginSettingTab {
           this.plugin.settings.collisionColors = value;
           await this.plugin.saveData(this.plugin.settings);
         }));
-    new Setting(this.containerEl).setName("Logo spawn amounts").setHeading();
-    this.containerEl.createEl("p", {
-      cls: "striker-addons-amount-warning", text: "Values over 100 can cause lag."
-    });
-    const group = this.containerEl.createDiv({
+    new Setting(settingsBody).setName("Logo spawn amounts").setHeading();
+    const startingBox = settingsBody.createDiv({ cls: "striker-addons-physics-box" });
+    new Setting(startingBox).setName("Starting logos")
+      .setDesc("Number of moving logos created when a New Tab opens. Set to 0 to start empty.")
+      .addSlider(slider => slider.setLimits(0, 100, 1)
+        .setValue(this.plugin.settings.initialLogoCount).setDynamicTooltip()
+        .onChange(async value => {
+          this.plugin.settings.initialLogoCount = value;
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    const group = settingsBody.createDiv({
       cls: "striker-addons-physics-box striker-addons-settings-list"
     });
     const amounts = parseAmounts(this.plugin.settings.amounts);
@@ -576,17 +752,119 @@ class SpawnSettings extends PluginSettingTab {
   }
 }
 
+
+// Inline hex colors in Reading view and Live Preview.
+const { editorLivePreviewField } = require("obsidian");
+const { Decoration, ViewPlugin, WidgetType } = require("@codemirror/view");
+const { syntaxTree } = require("@codemirror/language");
+
+const strikerHexPattern = /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i;
+
+function createHexSwatch(doc, hex) {
+  const swatch = doc.createElement("span");
+  swatch.className = "striker-addons-hex-swatch";
+  swatch.style.setProperty("--striker-addons-hex-color", hex);
+  swatch.setAttribute("aria-hidden", "true");
+  return swatch;
+}
+
+class StrikerHexWidget extends WidgetType {
+  constructor(hex) {
+    super();
+    this.hex = hex;
+  }
+  eq(other) { return this.hex === other.hex; }
+  toDOM(view) {
+    const doc = view.dom.ownerDocument;
+    const wrapper = doc.createElement("span");
+    wrapper.className = "striker-addons-hex-widget";
+    wrapper.setAttribute("aria-hidden", "true");
+    wrapper.appendChild(createHexSwatch(doc, this.hex));
+    return wrapper;
+  }
+  ignoreEvent() { return true; }
+}
+
+function isHexInCodeBlock(state, pos) {
+  for (let node = syntaxTree(state).resolveInner(pos, 1); node; node = node.parent) {
+    if (/codeblock|codefence|fencedcode/i.test(node.name)) return true;
+  }
+  return false;
+}
+
+function hexDecorations(view) {
+  if (!view.state.field(editorLivePreviewField, false)) return Decoration.none;
+  const ranges = [];
+  for (const visible of view.visibleRanges) {
+    const first = view.state.doc.lineAt(visible.from).number;
+    const last = view.state.doc.lineAt(visible.to).number;
+    for (let n = first; n <= last; n++) {
+      const line = view.state.doc.line(n);
+      const pattern = /(?<!`)\x60(#[\da-f]{3,8})\x60(?!\x60)/gi;
+      for (const match of line.text.matchAll(pattern)) {
+        const pos = line.from + match.index + 1;
+        if (strikerHexPattern.test(match[1]) && !isHexInCodeBlock(view.state, pos)) {
+          ranges.push(Decoration.mark({ class: "striker-addons-hex-range" })
+            .range(pos - 1, pos + match[1].length + 1));
+          ranges.push(Decoration.widget({
+            widget: new StrikerHexWidget(match[1]),
+            side: -1
+          }).range(pos + match[1].length));
+        }
+      }
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+function registerHexSwatches(plugin) {
+  plugin.registerMarkdownPostProcessor(el => {
+    for (const code of el.querySelectorAll("code")) {
+      const hex = code.textContent.trim();
+      if (!code.closest("pre") && strikerHexPattern.test(hex) &&
+          !code.querySelector(".striker-addons-hex-swatch")) {
+        code.appendChild(createHexSwatch(code.ownerDocument, hex));
+      }
+    }
+  });
+  plugin.registerEditorExtension(ViewPlugin.fromClass(class {
+    constructor(view) { this.decorations = hexDecorations(view); }
+    update(update) {
+      if (update.docChanged || update.viewportChanged || update.startState !== update.state) {
+        this.decorations = hexDecorations(update.view);
+      }
+    }
+  }, { decorations: value => value.decorations }));
+}
+
 module.exports = class StrikerAddons extends Plugin {
   async onload() {
+    this.addCommand({
+      id: "open-settings",
+      name: "Open settings",
+      callback: () => {
+        this.app.setting.open();
+        this.app.setting.openTabById(this.manifest.id);
+      }
+    });
+    registerHexSwatches(this);
     this.settings = Object.assign({
+      colorSwatches: true,
+      keepSwatchesInline: true,
+      movingLogos: true, spawnButtons: true, initialLogoCount: 1, sizeBasedWeight: false, logoDensity: 100,
       amounts: "1, 5, 10", collisions: false, gravity: false,
-      gravityStrength: 100, edgeFriction: 0, rotation: false, svgCollisions: false,
+      gravityStrength: 100, edgeFriction: 0, wallBounciness: 75, logoBounciness: 75, rotation: false, svgCollisions: false,
       physics: true, tapBump: false, bumpMin: 240, bumpMax: 560,
       dvdCornerColor: true, collisionColors: false, logoOpacity: 10,
       randomSizes: false, defaultSize: 80, sizeMin: 40, sizeMax: 120
     }, await this.loadData());
+    this.updateSwatchLayout();
+    this.settings.wallBounciness = boundedBounciness(this.settings.wallBounciness);
+    this.settings.logoBounciness = boundedBounciness(this.settings.logoBounciness);
+    await this.saveData(this.settings);
     this.addSettingTab(new SpawnSettings(this.app, this));
     this.views = new Map();
+    this.motionOffViews = new Set();
     this.frame = 0;
     this.scanFrame = 0;
     this.lastTime = 0;
@@ -604,6 +882,11 @@ module.exports = class StrikerAddons extends Plugin {
     });
   }
 
+  updateSwatchLayout() {
+    document.body.classList.toggle("striker-addons-hide-swatches", !this.settings.colorSwatches);
+    document.body.classList.toggle("striker-addons-keep-swatches-inline", this.settings.keepSwatchesInline);
+  }
+
   scheduleScan() {
     if (this.scanFrame || this.stopped) return;
     this.scanFrame = requestAnimationFrame(() => {
@@ -612,19 +895,41 @@ module.exports = class StrikerAddons extends Plugin {
     });
   }
 
+  removeView(view, state) {
+    state.pending = 0;
+    state.wrapper.remove();
+    state.layer.remove();
+    if (state.positionChanged) state.host.style.position = state.previousPosition;
+    view.classList.remove("striker-addons-hide-builtin-logo", "striker-addons-play-mode");
+    this.views.delete(view);
+  }
+
   scan() {
+    for (const view of this.motionOffViews) {
+      if (this.settings.movingLogos || !view.isConnected) {
+        view.classList.remove("striker-addons-motion-off");
+        this.motionOffViews.delete(view);
+      }
+    }
+    if (!this.settings.movingLogos) {
+      for (const [view, state] of this.views) this.removeView(view, state);
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.lastTime = 0;
+      for (const view of document.querySelectorAll(".empty-state")) {
+        view.classList.add("striker-addons-motion-off");
+        this.motionOffViews.add(view);
+      }
+      this.updateNavbar();
+      return;
+    }
     for (const [view, state] of this.views) {
       if (!view.isConnected || !view.contains(state.list)) {
-        state.wrapper.remove();
-        state.layer.remove();
-        if (state.positionChanged) state.host.style.position = state.previousPosition;
-        view.classList.remove("striker-addons-hide-builtin-logo");
-        view.classList.remove("striker-addons-play-mode");
-        this.views.delete(view);
+        this.removeView(view, state);
       } else {
         // Obsidian can rebuild the actions inside the same view and list.
         if (state.wrapper.parentElement !== state.host) state.host.appendChild(state.wrapper);
-        if (!state.wrapper.hasChildNodes()) this.renderControls(state, view);
+        if (this.settings.spawnButtons && !state.wrapper.hasChildNodes()) this.renderControls(state, view);
         if (state.layer.parentElement !== view) view.appendChild(state.layer);
       }
     }
@@ -651,10 +956,11 @@ module.exports = class StrikerAddons extends Plugin {
       const state = { list, wrapper, layer, logos: [], host, previousPosition, positionChanged };
       this.views.set(view, state);
       // The theme's CSS logo cannot participate in the plugin's collision solver.
-      // Replace it with one managed logo from the start.
+      // Replace it with the configured number of managed logos.
       view.classList.add("striker-addons-hide-builtin-logo");
       state.needsInitialPlacement = layer.clientWidth < LOGO_WIDTH || layer.clientHeight < LOGO_HEIGHT;
-      this.spawn(state);
+      const startingCount = Math.max(0, Math.min(100, Math.floor(Number(this.settings.initialLogoCount) || 0)));
+      if (startingCount > 0) this.queueSpawn(state, startingCount);
       this.renderControls(state, view);
     }
     this.updateNavbar();
@@ -668,6 +974,12 @@ module.exports = class StrikerAddons extends Plugin {
 
   renderControls(state, view) {
     state.wrapper.replaceChildren();
+    state.wrapper.hidden = !this.settings.spawnButtons;
+    if (!this.settings.spawnButtons) {
+      view.classList.remove("striker-addons-play-mode");
+      this.updateNavbar();
+      return;
+    }
     for (const amount of parseAmounts(this.settings.amounts)) {
       const button = document.createElement("button");
       button.type = "button";
@@ -694,14 +1006,19 @@ module.exports = class StrikerAddons extends Plugin {
     keepButton.className = "empty-state-action striker-addons-spawn-button";
     const icon = document.createElement("span");
     icon.className = "striker-addons-icon";
-    setIcon(icon, "minimize-2");
+    setIcon(icon, "rotate-ccw");
     keepButton.append(icon);
-    keepButton.title = "Keep one logo";
+    keepButton.title = "Reduce to starting logo count";
     keepButton.setAttribute("aria-label", keepButton.title);
     keepButton.addEventListener("click", () => {
       state.pending = 0;
-      for (const logo of state.logos.splice(1)) logo.svg.remove();
-      view.classList.toggle("striker-addons-hide-builtin-logo", state.logos.length > 0);
+      const count = Math.max(0, Math.min(state.logos.length, Math.floor(Number(this.settings.initialLogoCount) || 0)));
+      for (let i = state.logos.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [state.logos[i], state.logos[j]] = [state.logos[j], state.logos[i]];
+      }
+      for (const logo of state.logos.splice(count)) logo.svg.remove();
+      view.classList.add("striker-addons-hide-builtin-logo");
     });
     state.wrapper.append(keepButton);
     const playButton = document.createElement("button");
@@ -819,9 +1136,11 @@ module.exports = class StrikerAddons extends Plugin {
     }
     const dt = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.05) : 0;
     const settings = this.settings.physics ? this.settings : {
-      gravity: false, rotation: false, collisions: this.settings.collisions,
-      svgCollisions: this.settings.svgCollisions, edgeFriction: 0
+      gravity: false, rotation: false, sizeBasedWeight: this.settings.sizeBasedWeight,
+      logoDensity: this.settings.logoDensity, collisions: this.settings.collisions,
+      svgCollisions: this.settings.svgCollisions, edgeFriction: 0, wallBounciness: this.settings.wallBounciness, logoBounciness: this.settings.logoBounciness
     };
+    const bounce = wallRestitution(settings);
     this.lastTime = time;
     let active = false;
     for (const state of this.views.values()) {
@@ -832,11 +1151,13 @@ module.exports = class StrikerAddons extends Plugin {
       const maxX = Math.max(0, state.layer.clientWidth - LOGO_WIDTH);
       const maxY = Math.max(0, state.layer.clientHeight - LOGO_HEIGHT);
       if (state.needsInitialPlacement && state.logos.length) {
-        const scale = state.logos[0].scale || 1;
-        state.logos[0].x = Math.random() * Math.max(0, maxX + LOGO_WIDTH * (1 - scale)) +
-          (scale - 1) * LOGO_WIDTH / 2;
-        state.logos[0].y = Math.random() * Math.max(0, maxY + LOGO_HEIGHT * (1 - scale)) +
-          (scale - 1) * LOGO_HEIGHT / 2;
+        for (const logo of state.logos) {
+          const scale = logo.scale || 1;
+          logo.x = Math.random() * Math.max(0, maxX + LOGO_WIDTH * (1 - scale)) +
+            (scale - 1) * LOGO_WIDTH / 2;
+          logo.y = Math.random() * Math.max(0, maxY + LOGO_HEIGHT * (1 - scale)) +
+            (scale - 1) * LOGO_HEIGHT / 2;
+        }
         state.needsInitialPlacement = false;
       }
       for (const logo of state.logos) {
@@ -869,27 +1190,23 @@ module.exports = class StrikerAddons extends Plugin {
           top = logo.y - Math.min(...points.map(p => p[1]));
           bottom = maxY + LOGO_HEIGHT + logo.y - Math.max(...points.map(p => p[1]));
         }
+        updateWallContacts(logo, left, right, top, bottom);
         if (logo.x < left || logo.x > right) {
-          if (this.settings.collisionColors) randomizeLogoColor(logo);
+          const wall = logo.x < left ? "left" : "right";
+          if (this.settings.collisionColors) wallColorImpact(logo, wall, Math.abs(logo.dx));
           const side = logo.x < left ? -1 : 1;
           logo.x = side < 0 ? left : right;
-          logo.dx = -side * Math.abs(logo.dx);
-          if (settings.rotation) logo.spin = side * logo.dy * SPEED * 1.2;
+          wallImpulse(logo, -side, 0, bounce, settings.rotation, settings);
           logo.dy *= grip;
         }
         if (logo.y < top || logo.y > bottom) {
           const side = logo.y < top ? -1 : 1;
-          if (this.settings.collisionColors && !(side > 0 && settings.gravity && Math.abs(logo.dy) < 0.8)) {
-            randomizeLogoColor(logo);
+          if (this.settings.collisionColors) {
+            wallColorImpact(logo, side < 0 ? "top" : "bottom", Math.abs(logo.dy));
           }
           logo.y = side < 0 ? top : bottom;
-          if (settings.rotation && !(side > 0 && settings.gravity)) {
-            logo.spin = -side * logo.dx * SPEED * 1.2;
-          }
-          logo.dy = side < 0 ? Math.abs(logo.dy)
-            : settings.gravity
-              ? (Math.abs(logo.dy) < 0.8 ? 0 : -Math.abs(logo.dy) * 0.75)
-              : -Math.abs(logo.dy);
+          const resting = side > 0 && settings.gravity && Math.abs(logo.dy) < 0.8;
+          wallImpulse(logo, 0, -side, resting ? 0 : bounce, settings.rotation, settings);
           logo.dx *= grip;
           if (side > 0 && settings.rotation && settings.gravity) {
             tipOnSupport(logo, dt, 600 * settings.gravityStrength / 100);
@@ -916,7 +1233,7 @@ module.exports = class StrikerAddons extends Plugin {
 
   onunload() {
     this.stopped = true;
-    document.body.classList.remove("striker-addons-hide-navbar");
+    document.body.classList.remove("striker-addons-hide-navbar", "striker-addons-keep-swatches-inline", "striker-addons-hide-swatches");
     this.observer.disconnect();
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.scanFrame);
@@ -929,5 +1246,7 @@ module.exports = class StrikerAddons extends Plugin {
       view.classList.remove("striker-addons-hide-builtin-logo", "striker-addons-play-mode");
     }
     this.views.clear();
+    for (const view of this.motionOffViews) view.classList.remove("striker-addons-motion-off");
+    this.motionOffViews.clear();
   }
 };

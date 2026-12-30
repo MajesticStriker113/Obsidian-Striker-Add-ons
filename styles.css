@@ -148,3 +148,187 @@ body.is-mobile .striker-addons-physics-box .striker-addons-physics .setting-item
 .striker-addons-error {
   color: var(--text-error);
 }
+
+/* Disable the theme's moving logo while leaving its watermark visible. */
+.empty-state.striker-addons-motion-off::after {
+  display: none;
+}
+
+.striker-addons-spawn-row[hidden] {
+  display: none !important;
+}
+
+.striker-addons-details {
+  margin-block-start: 16px;
+}
+
+.striker-addons-details > summary {
+  cursor: pointer;
+  font-weight: var(--font-semibold);
+  padding-block: 10px;
+}
+
+.striker-addons-details-content {
+  padding-inline-start: 12px;
+}
+
+/* Swatches sit beside inline hex values inside the code background. */
+.striker-addons-hex-swatch {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-start: 0.4em;
+  vertical-align: -0.08em;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: 3px;
+  background-color: var(--striker-addons-hex-color);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* Continue the inline code background behind the Live Preview swatch. */
+.markdown-source-view .striker-addons-hex-widget {
+  background-color: var(--code-background);
+  padding-inline-end: 0.25em;
+}
+.theme-dark .markdown-source-view .striker-addons-hex-widget {
+  background-color: var(--color-base-20);
+}
+
+/* Keep a hex value and its swatch together, including in narrow table cells. */
+body.striker-addons-keep-swatches-inline:not(.striker-addons-hide-swatches) .markdown-rendered code:has(.striker-addons-hex-swatch) {
+  display: inline-block;
+  white-space: nowrap;
+}
+body.striker-addons-keep-swatches-inline .markdown-source-view .striker-addons-hex-range {
+  white-space: nowrap;
+}
+/* Enlarge only tablet spawn controls. Keep phone sizing unchanged. */
+body.is-mobile:not(.is-phone) .striker-addons-spawn-row .striker-addons-spawn-button {
+  min-width: 48px;
+  height: 44px;
+  padding-inline: 12px;
+}
+
+.striker-addons-feature-heading {
+  font-size: 1.8em;
+  font-weight: var(--font-bold, 700);
+  line-height: 1.2;
+  margin-block: 1.5em 0.65em;
+}
+
+.striker-addons-playroom-section.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Obsidian applies its own heading rules in settings panes. */
+.striker-addons-playroom-section h2.striker-addons-feature-heading {
+  font-size: 1.8rem !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  margin: 1.5em 0 0.75em !important;
+  color: var(--text-normal);
+}
+
+body.striker-addons-hide-swatches .striker-addons-hex-swatch,
+body.striker-addons-hide-swatches .striker-addons-hex-widget {
+  display: none !important;
+}
+.striker-addons-swatch-section.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Match standalone settings to the outlined control groups. */
+.striker-addons-settings > .setting-item:not(.setting-item-heading),
+.striker-addons-settings .striker-addons-playroom-section > .setting-item:not(.setting-item-heading) {
+  background: var(--color-base-10);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 24px;
+  padding: 20px 24px;
+  margin: 16px 0;
+  box-shadow: none;
+}
+.striker-addons-settings .striker-addons-physics-box {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 24px;
+}
+
+/* Use the same corner shape while preserving each box's radius. */
+.striker-addons-settings .striker-addons-physics-box,
+.striker-addons-settings > .setting-item:not(.setting-item-heading),
+.striker-addons-settings .striker-addons-playroom-section > .setting-item:not(.setting-item-heading) {
+  corner-shape: superellipse(1.1);
+}
+.striker-addons-settings h2.striker-addons-feature-heading {
+  font-size: 1.8rem !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  margin: 1.5em 0 0.75em !important;
+  color: var(--text-normal);
+}
+
+/* Separate Starting logos from the spawn amounts list. */
+.striker-addons-settings .striker-addons-physics-box:has(+ .striker-addons-settings-list) {
+  margin-bottom: 16px;
+}
+
+/* Give grouped settings the same vertical inset as standalone boxes. */
+.striker-addons-settings .striker-addons-physics-box {
+  padding-block: 12px;
+}
+
+/* Keep amount controls on the right. */
+.striker-addons-settings-list .setting-item {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+.striker-addons-settings-list .setting-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.striker-addons-settings-list .setting-item-control {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  width: auto;
+  margin-inline-start: auto;
+}
+
+/* Override Obsidian's mobile settings layout for amount rows. */
+.striker-addons-settings .striker-addons-settings-list .setting-item {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+.striker-addons-settings .striker-addons-settings-list .setting-item-info {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 0 !important;
+}
+.striker-addons-settings .striker-addons-settings-list .setting-item-control {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  justify-content: flex-end !important;
+  width: auto !important;
+  margin-inline-start: auto !important;
+}
+.striker-addons-settings .striker-addons-settings-list .striker-addons-add-amount {
+  justify-content: flex-end !important;
+}
+
+
+
+/* Remove the first heading's extra top margin. */
+.striker-addons-settings > h2.striker-addons-feature-heading:first-child {
+  margin-block-start: 0 !important;
+}
