@@ -38,7 +38,6 @@ body.is-mobile.striker-addons-hide-navbar .mobile-navbar {
 
 .striker-addons-physics.is-disabled,
 .striker-addons-size-group.is-disabled {
-  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -61,7 +60,7 @@ body.is-mobile .striker-addons-physics-box .setting-item {
   border-bottom: 1px solid var(--background-modifier-border);
   border-radius: 0;
   margin: 0;
-  padding: 12px 0;
+  padding: 14px 0;
   box-shadow: none;
 }
 
@@ -218,7 +217,6 @@ body.is-mobile:not(.is-phone) .striker-addons-spawn-row .striker-addons-spawn-bu
 }
 
 .striker-addons-playroom-section.is-disabled {
-  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -236,7 +234,6 @@ body.striker-addons-hide-swatches .striker-addons-hex-widget {
   display: none !important;
 }
 .striker-addons-swatch-section.is-disabled {
-  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -269,8 +266,8 @@ body.striker-addons-hide-swatches .striker-addons-hex-widget {
   color: var(--text-normal);
 }
 
-/* Separate Starting logos from the spawn amounts list. */
-.striker-addons-settings .striker-addons-physics-box:has(+ .striker-addons-settings-list) {
+/* Keep adjacent settings boxes evenly spaced. */
+.striker-addons-settings .striker-addons-physics-box:has(+ .striker-addons-physics-box) {
   margin-bottom: 16px;
 }
 
@@ -331,4 +328,108 @@ body.striker-addons-hide-swatches .striker-addons-hex-widget {
 /* Remove the first heading's extra top margin. */
 .striker-addons-settings > h2.striker-addons-feature-heading:first-child {
   margin-block-start: 0 !important;
+}
+
+/* Dim disabled controls while keeping the dividers at their normal color. */
+.striker-addons-settings .is-disabled .setting-item:not(.setting-item-heading) .setting-item-info,
+.striker-addons-settings .is-disabled .setting-item:not(.setting-item-heading) .setting-item-control {
+  opacity: 0.45;
+}
+
+/* Give sliders more travel on desktop and tablets. */
+body:not(.is-phone) .striker-addons-settings .setting-item-control input[type="range"] {
+  width: 180px;
+  min-width: 180px;
+}
+
+/* Keep the divider before the mass controls on every platform. */
+.striker-addons-settings .striker-addons-physics-box .setting-item.striker-addons-edge-friction {
+  border-bottom: 1px solid var(--background-modifier-border) !important;
+}
+
+/* Inline swatch shapes. */
+body.striker-addons-swatch-circle .striker-addons-hex-swatch,
+body.striker-addons-swatch-squircle .striker-addons-hex-swatch {
+  border-radius: 50%;
+}
+
+@supports (corner-shape: superellipse(2)) and (width: calc(1px * log(4, 2))) {
+  body.striker-addons-swatch-squircle .striker-addons-hex-swatch {
+    corner-shape: superellipse(log(var(--striker-addons-swatch-exponent, 4), 2));
+  }
+}
+
+@supports not ((corner-shape: superellipse(2)) and (width: calc(1px * log(4, 2)))) {
+  body.striker-addons-swatch-squircle .striker-addons-hex-swatch {
+    border-radius: calc(50% / var(--striker-addons-swatch-exponent, 4));
+  }
+}
+
+/* Match only the hex text, leaving the swatch's actual color unchanged. */
+body.striker-addons-hex-match-heading .markdown-rendered :is(h1, h2, h3, h4, h5, h6) code:has(.striker-addons-hex-swatch),
+body.striker-addons-hex-match-heading .markdown-source-view .HyperMD-header .striker-addons-hex-range,
+body.striker-addons-hex-match-heading .markdown-source-view .HyperMD-header .striker-addons-hex-range span {
+  color: var(--striker-heading-color, var(--text-normal));
+  -webkit-text-fill-color: currentColor;
+}
+
+/* Remove the divider after the last visible setting in a box. */
+.striker-addons-settings .striker-addons-physics-box > div:last-child > .setting-item:last-child,
+.striker-addons-settings .striker-addons-physics-box > .setting-item:has(+ [hidden]:last-child) {
+  border-bottom: none;
+}
+
+.striker-addons-exponent-value {
+  font-variant-numeric: tabular-nums;
+}
+.striker-addons-exponent-slider {
+  width: min(180px, 35vw);
+  background: linear-gradient(to right, var(--interactive-accent) var(--striker-slider-progress, 0%), var(--background-modifier-border) var(--striker-slider-progress, 0%));
+}
+
+/* Match the gap before subsequent Playroom section headings. */
+.striker-addons-settings .setting-item-heading.striker-addons-presets-heading {
+  margin-block-start: 24px !important;
+}
+
+/* Preset actions wrap within the panel on narrow settings panes. */
+.striker-addons-settings .striker-addons-manage-presets {
+  display: block;
+}
+.striker-addons-settings .striker-addons-manage-presets .setting-item-control {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  min-width: 0;
+  width: 100%;
+}
+.striker-addons-settings .striker-addons-manage-presets .setting-item-control button {
+  margin: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.striker-addons-settings .striker-addons-setting-details {
+  margin-block-start: 16px;
+}
+.striker-addons-settings .striker-addons-setting-details.is-disabled {
+  pointer-events: none;
+}
+
+.striker-addons-settings .setting-item-heading.striker-addons-bounciness-heading {
+  margin-block-start: 24px !important;
+}
+
+/* Double-backtick inline code copies on click or tap. */
+.striker-addons-inline-copy[role="button"] {
+  cursor: pointer;
+}
+.striker-addons-inline-copy.is-copied {
+  background-color: color-mix(in srgb, var(--color-green, #299764) 22%, transparent) !important;
+}
+.striker-addons-inline-copy:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
 }

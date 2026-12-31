@@ -37,3 +37,8 @@ Copy this folder into your vault's `.obsidian/plugins/striker-add-ons/` director
 ## Development
 
 Run `npm run check` to check JavaScript syntax. No build step is required.
+
+## Copyable inline code
+
+Wrap text in two backticks on each side, as in ```` ``copy this text`` ````.
+Click or tap the rendered text to copy it. Its background turns green for one second after a successful copy. This works in Reading view and Live Preview. Move the cursor into the span in Live Preview to edit its Markdown.
